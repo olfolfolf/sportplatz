@@ -1,0 +1,365 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <title>Knuffels Weg zum Sportplatz</title>
+  <style>
+    body{
+      margin:0;
+      background:#222;
+      display:flex;
+      justify-content:center;
+      align-items:center;
+      height:100vh;
+      color:#fff;
+      font-family:sans-serif
+    }
+    canvas{border:4px solid #fff}
+    .overlay{
+      position:absolute;
+      inset:0;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      background:rgba(0,0,0,.55)
+    }
+    .card{
+      background:rgba(0,0,0,.6);
+      padding:18px 22px;
+      border-radius:12px;
+      text-align:center
+    }
+  </style>
+</head>
+<body>
+
+<div id="startOverlay" class="overlay">
+  <div class="card">
+    <h2>🧸 Knuffels Weg zum Sportplatz 🏟️</h2>
+    <p>Begleite Knuffel auf seinem durstigen, gefährlichen Weg zum Sportplatz!</p>
+    <p style="font-size:22px">👉 <b>Leertaste drücken</b> oder <b>tippen</b> zum Start</p>
+  </div>
+</div>
+
+<canvas id="game" width="800" height="400"></canvas>
+
+<script>
+// ================= BASIS =================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const gravity = 0.45;
+
+let score = 0;
+let cameraX = 0;
+let gameStarted = false;
+let speedTimer = 0;
+let showCelebration = false;
+let celebrationTimer = 0;
+let confetti = [];
+
+// ================= SPIELER =================
+const knuffel = {
+  startX:50, startY:284,
+  x:50, y:284,
+  w:36, h:46,
+  baseSpeed:1.6,
+  dx:1.6,
+  dy:0,
+  jumpPower:-16,
+  onGround:false
+};
+
+// ================= STEUERUNG =================
+const keys = {};
+addEventListener('keydown', e=>{
+  keys[e.code]=true;
+  if(!gameStarted && e.code==='Space') startGame();
+});
+addEventListener('keyup', e=>keys[e.code]=false);
+
+['pointerdown','touchstart'].forEach(ev=>{
+  addEventListener(ev,()=>{
+    if(!gameStarted) startGame();
+    if(knuffel.onGround){
+      knuffel.dy = knuffel.jumpPower;
+      knuffel.onGround = false;
+    }
+  },{passive:true});
+});
+
+// ================= LEVEL =================
+const ground = {x:0,y:350,w:4500,h:50};
+const sportplatz = {x:3500,y:220,w:360,h:140};
+const obstacleEmojis = ['🚗','💣','🪵','🚧','🧱','💥'];
+
+let obstacles = [];
+let beers = [];
+let buildings = [];
+
+// ================= GENERATOR =================
+function generateObstacles(){
+  obstacles = [];
+  for(let x=520;x<=3000;x+=320){
+    obstacles.push({
+      x: x + Math.random()*120,
+      y: 330,
+      emoji: obstacleEmojis[Math.floor(Math.random()*obstacleEmojis.length)]
+    });
+  }
+}
+
+function generateBuildings(){
+  buildings = [];
+  const types=['house','church','barn','house','house'];
+  for(let x=200;x<=4200;x+=420){
+    buildings.push({
+      x:x+Math.random()*240,
+      type: types[Math.floor(Math.random()*types.length)]
+    });
+  }
+}
+
+function farFromObstacles(x,min=90){
+  return obstacles.every(o=>Math.abs(o.x-x)>=min);
+}
+
+function generateBeers(){
+  beers=[];
+  for(let x=420;x<=3000;x+=260){
+    const bx=x+Math.random()*60;
+    if(Math.random()<0.9 && farFromObstacles(bx)){
+      beers.push({x:bx,y:ground.y-10});
+    }
+  }
+}
+
+// ================= GAME FLOW =================
+function rect(a,b){
+  return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
+}
+
+function startGame(){
+  gameStarted=true;
+  document.getElementById('startOverlay').style.display='none';
+  score=0;
+  cameraX=0;
+  speedTimer=0;
+  knuffel.dx = knuffel.baseSpeed;
+  confetti=[];
+  showCelebration=false;
+  generateObstacles();
+  generateBeers();
+  generateBuildings();
+}
+
+function resetGame(){
+  knuffel.x=knuffel.startX;
+  knuffel.y=knuffel.startY;
+  knuffel.dy=0;
+  gameStarted=false;
+  showCelebration=false;
+  document.getElementById('startOverlay').style.display='flex';
+}
+
+function startCelebration(){
+  showCelebration=true;
+  celebrationTimer=180;
+  confetti=[];
+  for(let i=0;i<120;i++){
+    confetti.push({
+      x:Math.random()*800,
+      y:Math.random()*-200,
+      r:4+Math.random()*4,
+      c:['#d32f2f','#ffffff','#ffeb3b','#4caf50'][Math.floor(Math.random()*4)],
+      vy:2+Math.random()*3
+    });
+  }
+}
+
+// ================= UPDATE =================
+function update(){
+  if(!gameStarted && !showCelebration) return;
+
+  if(showCelebration){
+    confetti.forEach(p=>p.y+=p.vy);
+    celebrationTimer--;
+    if(celebrationTimer<=0) resetGame();
+    return;
+  }
+
+  speedTimer++;
+  if(speedTimer%320===0) knuffel.dx+=0.04;
+
+  knuffel.x+=knuffel.dx;
+
+  if(keys.Space && knuffel.onGround){
+    knuffel.dy=knuffel.jumpPower;
+    knuffel.onGround=false;
+  }
+
+  knuffel.dy+=gravity;
+  knuffel.y+=knuffel.dy;
+  knuffel.onGround=false;
+
+  if(rect(knuffel,ground)&&knuffel.dy>=0){
+    knuffel.y=ground.y-knuffel.h;
+    knuffel.dy=0;
+    knuffel.onGround=true;
+  }
+
+  cameraX=Math.max(0,knuffel.x-140);
+
+  obstacles.forEach(o=>{
+    if(rect(knuffel,{x:o.x+8,y:o.y+8,w:24,h:18})) resetGame();
+  });
+
+  beers=beers.filter(b=>{
+    if(rect(knuffel,{x:b.x,y:b.y-36,w:38,h:38})){
+      score+=100;
+      knuffel.dx+=0.08;   // 🍺 schneller!
+      return false;
+    }
+    return true;
+  });
+
+  if(rect(knuffel,sportplatz)) startCelebration();
+  if(knuffel.y>canvas.height) resetGame();
+}
+
+// ================= ZEICHNEN =================
+function drawBackground(){
+  const g=ctx.createLinearGradient(0,0,0,400);
+  g.addColorStop(0,'#8fd3ff');
+  g.addColorStop(1,'#e6f7ff');
+  ctx.fillStyle=g; ctx.fillRect(0,0,800,400);
+
+  ctx.fillStyle='#6abf69';
+  for(let i=0;i<6;i++){
+    const x=(i*350-cameraX*0.2)%900;
+    ctx.beginPath();
+    ctx.arc(x,350,220,Math.PI,0);
+    ctx.fill();
+  }
+
+  buildings.forEach(b=>{
+    const x=b.x-cameraX*0.5;
+    if(b.type==='house'){
+      ctx.fillStyle='#fff';
+      ctx.fillRect(x,240,70,40);
+      ctx.fillStyle='#b71c1c';
+      ctx.beginPath();
+      ctx.moveTo(x-4,240);
+      ctx.lineTo(x+35,210);
+      ctx.lineTo(x+74,240);
+      ctx.fill();
+    } else if(b.type==='church'){
+      ctx.fillStyle='#eee';
+      ctx.fillRect(x,210,50,70);
+      ctx.fillStyle='#888';
+      ctx.fillRect(x+20,180,10,30);
+      ctx.beginPath();
+      ctx.arc(x+25,170,6,0,Math.PI*2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle='#a33';
+      ctx.fillRect(x,250,80,40);
+      ctx.fillStyle='#822';
+      ctx.beginPath();
+      ctx.moveTo(x,250);
+      ctx.lineTo(x+40,220);
+      ctx.lineTo(x+80,250);
+      ctx.fill();
+    }
+  });
+
+  ctx.fillStyle='#9ad27a';
+  ctx.fillRect(0,280,800,70);
+}
+
+function drawSportplatz(){
+  const x=sportplatz.x-cameraX;
+  const y=sportplatz.y;
+  const w=sportplatz.w;
+  const h=sportplatz.h;
+
+  ctx.fillStyle='#2ecc71';
+  ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle='#fff';
+  ctx.lineWidth=2;
+  ctx.strokeRect(x+10,y+10,w-20,h-20);
+  ctx.beginPath(); ctx.moveTo(x+w/2,y+10); ctx.lineTo(x+w/2,y+h-10); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x+w/2,y+h/2,28,0,Math.PI*2); ctx.stroke();
+}
+
+function drawPlayer(){
+  const x=knuffel.x-cameraX;
+  const y=knuffel.y;
+
+  ctx.fillStyle='#fff';
+  ctx.fillRect(x+4,y+8,28,18);
+  ctx.fillStyle='#d32f2f';
+  ctx.fillRect(x+4,y+12,28,6);
+
+  ctx.fillStyle='#000';
+  ctx.fillRect(x+8,y+26,20,6);
+
+  ctx.fillStyle='#f2c9a5';
+  ctx.fillRect(x-2,y+14,6,10);
+  ctx.fillRect(x+32,y+14,6,10);
+  ctx.fillRect(x+6,y+32,6,12);
+  ctx.fillRect(x+24,y+32,6,12);
+
+  ctx.beginPath();
+  ctx.arc(x+18,y+6,6,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle='#000';
+  ctx.fillRect(x+12,y+3,4,4);
+  ctx.fillRect(x+20,y+3,4,4);
+  ctx.fillRect(x+16,y+4,4,2);
+}
+
+function drawCelebration(){
+  ctx.fillStyle='rgba(0,0,0,0.3)';
+  ctx.fillRect(0,0,800,400);
+  confetti.forEach(p=>{
+    ctx.fillStyle=p.c;
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+    ctx.fill();
+  });
+  ctx.fillStyle='#fff';
+  ctx.font='28px sans-serif';
+  ctx.fillText('🎉 TOR! SPORTPLATZ ERREICHT! 🎉',180,200);
+}
+
+function draw(){
+  ctx.clearRect(0,0,800,400);
+  drawBackground();
+  ctx.fillStyle='#000';
+  ctx.fillText(`Punkte: ${score}`,10,20);
+  ctx.fillStyle='#654321';
+  ctx.fillRect(ground.x-cameraX,ground.y,ground.w,ground.h);
+  obstacles.forEach(o=>{
+    ctx.font='36px serif';
+    ctx.fillText(o.emoji,o.x-cameraX,o.y+30);
+  });
+  beers.forEach(b=>{
+    ctx.font='40px serif';
+    ctx.fillText('🍺',b.x-cameraX,b.y);
+  });
+  drawSportplatz();
+  drawPlayer();
+  if(showCelebration) drawCelebration();
+}
+
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
